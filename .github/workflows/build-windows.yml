@@ -699,7 +699,7 @@ jobs:
           $installers = Get-ChildItem $bundleDir -Recurse -File | Where-Object { $_.Extension -in '.msi', '.exe' }
           $lines = $installers | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
-            $relativePath = [System.IO.Path]::GetRelativePath($bundlePath, $_.FullName).Replace('\', '/')
+            $relativePath = $_.FullName.Substring($bundlePath.Length).TrimStart([char]'\').Replace('\', '/')
             "$hash  $relativePath"
           }
           $checksumFile = Join-Path $bundleDir 'SHA256SUMS.txt'
