@@ -1,0 +1,4 @@
+FROM vllm/vllm-openai:v0.19.0
+
+# Cohere's vLLM integration requires the speech-to-text optional dependencies.
+RUN uv pip install --system "vllm[audio]==0.19.0" librosa

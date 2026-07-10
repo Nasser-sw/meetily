@@ -64,6 +64,12 @@ A privacy-first AI meeting assistant that captures, transcribes, and summarizes 
 
 </details>
 
+### Cohere Arabic transcription
+
+Meetily supports the gated `CohereLabs/cohere-transcribe-arabic-07-2026`
+model through a local vLLM server. See
+[Cohere Arabic transcription setup](docs/COHERE_ARABIC_TRANSCRIPTION.md).
+
 ## Introduction
 
 Meetily is a privacy-first AI meeting assistant that runs entirely on your local machine. It captures your meetings, transcribes them in real-time, and generates summaries, all without sending any data to the cloud. This makes it the perfect solution for professionals and enterprises who need to maintain complete control over their sensitive information.

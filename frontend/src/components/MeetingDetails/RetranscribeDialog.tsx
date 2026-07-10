@@ -93,12 +93,19 @@ export function RetranscribeDialog({
     return availableModels.find(m => m.provider === provider && m.name === name);
   }, [selectedModelKey, availableModels]);
   const isParakeetModel = selectedModelDetails?.provider === 'parakeet';
+  const isCohereModel = selectedModelDetails?.provider === 'cohere-arabic';
 
   useEffect(() => {
     if (isParakeetModel && selectedLang !== 'auto') {
       setSelectedLang('auto');
     }
   }, [isParakeetModel, selectedLang]);
+
+  useEffect(() => {
+    if (isCohereModel && !['auto', 'ar', 'en'].includes(selectedLang)) {
+      setSelectedLang('ar');
+    }
+  }, [isCohereModel, selectedLang]);
 
   // Reset state only when dialog transitions from closed to open
   // This prevents re-initialization when config changes while dialog is already open
@@ -312,7 +319,7 @@ export function RetranscribeDialog({
                     <SelectValue placeholder="Select language" />
                   </SelectTrigger>
                   <SelectContent className="max-h-60">
-                    {LANGUAGES.map((lang) => (
+                    {(isCohereModel ? LANGUAGES.filter((lang) => ['auto', 'ar', 'en'].includes(lang.code)) : LANGUAGES).map((lang) => (
                       <SelectItem key={lang.code} value={lang.code}>
                         {lang.name}
                       </SelectItem>

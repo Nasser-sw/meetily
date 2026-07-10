@@ -170,12 +170,19 @@ export function ImportAudioDialog({
     return availableModels.find((m) => m.provider === provider && m.name === name);
   }, [selectedModelKey, availableModels]);
   const isParakeetModel = selectedModel?.provider === 'parakeet';
+  const isCohereModel = selectedModel?.provider === 'cohere-arabic';
 
   useEffect(() => {
     if (isParakeetModel && selectedLang !== 'auto') {
       setSelectedLang('auto');
     }
   }, [isParakeetModel, selectedLang]);
+
+  useEffect(() => {
+    if (isCohereModel && !['auto', 'ar', 'en'].includes(selectedLang)) {
+      setSelectedLang('ar');
+    }
+  }, [isCohereModel, selectedLang]);
 
   const handleSelectFile = async () => {
     const info = await selectFile();
@@ -354,7 +361,7 @@ export function ImportAudioDialog({
                               <SelectValue placeholder="Select language" />
                             </SelectTrigger>
                             <SelectContent className="max-h-60">
-                              {LANGUAGES.map((lang) => (
+                              {(isCohereModel ? LANGUAGES.filter((lang) => ['auto', 'ar', 'en'].includes(lang.code)) : LANGUAGES).map((lang) => (
                                 <SelectItem key={lang.code} value={lang.code}>
                                   {lang.name}
                                 </SelectItem>

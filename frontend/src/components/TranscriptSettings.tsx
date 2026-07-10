@@ -10,10 +10,14 @@ import { ParakeetModelManager } from './ParakeetModelManager';
 
 
 export interface TranscriptModelProps {
-    provider: 'localWhisper' | 'parakeet' | 'deepgram' | 'elevenLabs' | 'groq' | 'openai';
+    provider: 'localWhisper' | 'parakeet' | 'cohere-arabic' | 'deepgram' | 'elevenLabs' | 'groq' | 'openai';
     model: string;
     apiKey?: string | null;
+    endpoint?: string | null;
 }
+
+const COHERE_MODEL = 'CohereLabs/cohere-transcribe-arabic-07-2026';
+const COHERE_ENDPOINT = 'http://127.0.0.1:8000/v1';
 
 export interface TranscriptSettingsProps {
     transcriptModelConfig: TranscriptModelProps;
@@ -27,11 +31,17 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
     const [isApiKeyLocked, setIsApiKeyLocked] = useState<boolean>(true);
     const [isLockButtonVibrating, setIsLockButtonVibrating] = useState<boolean>(false);
     const [uiProvider, setUiProvider] = useState<TranscriptModelProps['provider']>(transcriptModelConfig.provider);
+    const [endpoint, setEndpoint] = useState(transcriptModelConfig.endpoint || COHERE_ENDPOINT);
+    const [connectionStatus, setConnectionStatus] = useState<string | null>(null);
+    const [isTestingConnection, setIsTestingConnection] = useState(false);
+    const [isSavingCohere, setIsSavingCohere] = useState(false);
 
     // Sync uiProvider when backend config changes (e.g., after model selection or initial load)
     useEffect(() => {
         setUiProvider(transcriptModelConfig.provider);
-    }, [transcriptModelConfig.provider]);
+        setEndpoint(transcriptModelConfig.endpoint || COHERE_ENDPOINT);
+        setApiKey(transcriptModelConfig.apiKey || null);
+    }, [transcriptModelConfig.provider, transcriptModelConfig.endpoint, transcriptModelConfig.apiKey]);
 
     useEffect(() => {
         if (transcriptModelConfig.provider === 'localWhisper' || transcriptModelConfig.provider === 'parakeet') {
@@ -53,12 +63,57 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
     const modelOptions = {
         localWhisper: [], // Model selection handled by ModelManager component
         parakeet: [], // Model selection handled by ParakeetModelManager component
+        'cohere-arabic': [],
         deepgram: ['nova-2-phonecall'],
         elevenLabs: ['eleven_multilingual_v2'],
         groq: ['llama-3.3-70b-versatile'],
         openai: ['gpt-4o'],
     };
     const requiresApiKey = transcriptModelConfig.provider === 'deepgram' || transcriptModelConfig.provider === 'elevenLabs' || transcriptModelConfig.provider === 'openai' || transcriptModelConfig.provider === 'groq';
+
+    const handleTestCohere = async () => {
+        setIsTestingConnection(true);
+        setConnectionStatus(null);
+        try {
+            const message = await invoke<string>('cohere_test_connection', {
+                endpoint,
+                apiKey: apiKey || null,
+                model: COHERE_MODEL,
+            });
+            setConnectionStatus(message);
+        } catch (error) {
+            setConnectionStatus(`Connection failed: ${String(error)}`);
+        } finally {
+            setIsTestingConnection(false);
+        }
+    };
+
+    const handleSaveCohere = async () => {
+        setIsSavingCohere(true);
+        setConnectionStatus(null);
+        const config: TranscriptModelProps = {
+            provider: 'cohere-arabic',
+            model: COHERE_MODEL,
+            apiKey: apiKey || null,
+            endpoint: endpoint || COHERE_ENDPOINT,
+        };
+
+        try {
+            await invoke('api_save_transcript_config', {
+                provider: config.provider,
+                model: config.model,
+                apiKey: config.apiKey,
+                endpoint: config.endpoint,
+            });
+            setTranscriptModelConfig(config);
+            setConnectionStatus('Cohere Transcribe Arabic settings saved.');
+            onModelSelect?.();
+        } catch (error) {
+            setConnectionStatus(`Save failed: ${String(error)}`);
+        } finally {
+            setIsSavingCohere(false);
+        }
+    };
 
     const handleInputClick = () => {
         if (isApiKeyLocked) {
@@ -115,6 +170,14 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                     if (provider !== 'localWhisper' && provider !== 'parakeet') {
                                         fetchApiKey(provider);
                                     }
+                                    if (provider === 'cohere-arabic') {
+                                        setTranscriptModelConfig({
+                                            provider,
+                                            model: COHERE_MODEL,
+                                            apiKey,
+                                            endpoint,
+                                        });
+                                    }
                                 }}
                             >
                                 <SelectTrigger className='focus:ring-1 focus:ring-blue-500 focus:border-blue-500'>
@@ -123,6 +186,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                 <SelectContent>
                                     <SelectItem value="parakeet">⚡ Parakeet (Recommended - Real-time / Accurate)</SelectItem>
                                     <SelectItem value="localWhisper">🏠 Local Whisper (High Accuracy)</SelectItem>
+                                    <SelectItem value="cohere-arabic">Cohere Transcribe Arabic (Local vLLM)</SelectItem>
                                     {/* <SelectItem value="deepgram">☁️ Deepgram (Backup)</SelectItem>
                                     <SelectItem value="elevenLabs">☁️ ElevenLabs</SelectItem>
                                     <SelectItem value="groq">☁️ Groq</SelectItem>
@@ -130,7 +194,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                 </SelectContent>
                             </Select>
 
-                            {uiProvider !== 'localWhisper' && uiProvider !== 'parakeet' && (
+                            {uiProvider !== 'localWhisper' && uiProvider !== 'parakeet' && uiProvider !== 'cohere-arabic' && (
                                 <Select
                                     value={transcriptModelConfig.model}
                                     onValueChange={(value) => {
@@ -169,6 +233,63 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                 onModelSelect={handleParakeetModelSelect}
                                 autoSave={true}
                             />
+                        </div>
+                    )}
+
+                    {uiProvider === 'cohere-arabic' && (
+                        <div className="mt-6 space-y-4 rounded-lg border p-4">
+                            <div>
+                                <p className="text-sm font-medium text-gray-900">Cohere Transcribe Arabic 07-2026</p>
+                                <p className="mt-1 text-xs text-gray-600">
+                                    Connects to a local vLLM server. Auto language defaults to Arabic; English can be selected explicitly.
+                                </p>
+                            </div>
+                            <div>
+                                <Label htmlFor="cohere-endpoint" className="block text-sm font-medium text-gray-700 mb-1">
+                                    vLLM endpoint
+                                </Label>
+                                <Input
+                                    id="cohere-endpoint"
+                                    value={endpoint}
+                                    onChange={(event) => setEndpoint(event.target.value)}
+                                    placeholder={COHERE_ENDPOINT}
+                                />
+                            </div>
+                            <div>
+                                <Label htmlFor="cohere-api-key" className="block text-sm font-medium text-gray-700 mb-1">
+                                    Server API key (optional)
+                                </Label>
+                                <Input
+                                    id="cohere-api-key"
+                                    type={showApiKey ? 'text' : 'password'}
+                                    value={apiKey || ''}
+                                    onChange={(event) => setApiKey(event.target.value)}
+                                    placeholder="Only required when vLLM uses --api-key"
+                                />
+                                <button
+                                    type="button"
+                                    className="mt-1 text-xs text-blue-600 hover:underline"
+                                    onClick={() => setShowApiKey(!showApiKey)}
+                                >
+                                    {showApiKey ? 'Hide API key' : 'Show API key'}
+                                </button>
+                            </div>
+                            <p className="text-xs text-amber-700">
+                                This Hugging Face model is gated. Accept its access terms and provide HF_TOKEN to vLLM before starting the server.
+                            </p>
+                            <div className="flex gap-2">
+                                <Button type="button" variant="outline" onClick={handleTestCohere} disabled={isTestingConnection}>
+                                    {isTestingConnection ? 'Testing...' : 'Test connection'}
+                                </Button>
+                                <Button type="button" onClick={handleSaveCohere} disabled={isSavingCohere || !endpoint.trim()}>
+                                    {isSavingCohere ? 'Saving...' : 'Use Cohere Arabic'}
+                                </Button>
+                            </div>
+                            {connectionStatus && (
+                                <p className={`text-xs ${connectionStatus.startsWith('Connection failed') || connectionStatus.startsWith('Save failed') ? 'text-red-600' : 'text-green-700'}`}>
+                                    {connectionStatus}
+                                </p>
+                            )}
                         </div>
                     )}
 

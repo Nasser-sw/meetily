@@ -147,7 +147,6 @@ impl SettingsRepository {
                 .fetch_optional(pool)
                 .await?;
         Ok(setting)
-
     }
 
     pub async fn save_transcript_config(
@@ -180,6 +179,7 @@ impl SettingsRepository {
         let api_key_column = match provider {
             "localWhisper" => "whisperApiKey",
             "parakeet" => return Ok(()), // Parakeet doesn't need an API key, return early
+            "cohere-arabic" => "cohereApiKey",
             "deepgram" => "deepgramApiKey",
             "elevenLabs" => "elevenLabsApiKey",
             "groq" => "groqApiKey",
@@ -198,7 +198,9 @@ impl SettingsRepository {
             ON CONFLICT(id) DO UPDATE SET
                 "{}" = $1
             "#,
-            api_key_column, crate::config::DEFAULT_PARAKEET_MODEL, api_key_column
+            api_key_column,
+            crate::config::DEFAULT_PARAKEET_MODEL,
+            api_key_column
         );
         sqlx::query(&query).bind(api_key).execute(pool).await?;
 
@@ -212,6 +214,7 @@ impl SettingsRepository {
         let api_key_column = match provider {
             "localWhisper" => "whisperApiKey",
             "parakeet" => return Ok(None), // Parakeet doesn't need an API key
+            "cohere-arabic" => "cohereApiKey",
             "deepgram" => "deepgramApiKey",
             "elevenLabs" => "elevenLabsApiKey",
             "groq" => "groqApiKey",
@@ -229,6 +232,48 @@ impl SettingsRepository {
         );
         let api_key = sqlx::query_scalar(&query).fetch_optional(pool).await?;
         Ok(api_key)
+    }
+
+    pub async fn save_transcript_endpoint(
+        pool: &SqlitePool,
+        provider: &str,
+        endpoint: &str,
+    ) -> std::result::Result<(), sqlx::Error> {
+        if provider != "cohere-arabic" {
+            return Err(sqlx::Error::Protocol(
+                format!(
+                    "Provider '{}' does not support a transcript endpoint",
+                    provider
+                )
+                .into(),
+            ));
+        }
+
+        sqlx::query(
+            r#"
+            INSERT INTO transcript_settings (id, provider, model, cohereEndpoint)
+            VALUES ('1', 'cohere-arabic', $1, $2)
+            ON CONFLICT(id) DO UPDATE SET cohereEndpoint = $2
+            "#,
+        )
+        .bind(crate::audio::transcription::cohere_provider::DEFAULT_COHERE_MODEL)
+        .bind(endpoint)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn get_transcript_endpoint(
+        pool: &SqlitePool,
+        provider: &str,
+    ) -> std::result::Result<Option<String>, sqlx::Error> {
+        if provider != "cohere-arabic" {
+            return Ok(None);
+        }
+
+        sqlx::query_scalar("SELECT cohereEndpoint FROM transcript_settings WHERE id = '1' LIMIT 1")
+            .fetch_optional(pool)
+            .await
     }
 
     pub async fn delete_api_key(
@@ -285,7 +330,7 @@ impl SettingsRepository {
             FROM settings
             WHERE id = '1'
             LIMIT 1
-            "#
+            "#,
         )
         .fetch_optional(pool)
         .await?;
@@ -296,10 +341,11 @@ impl SettingsRepository {
 
                 if let Some(json) = config_json {
                     // Parse JSON into CustomOpenAIConfig
-                    let config: CustomOpenAIConfig = serde_json::from_str(&json)
-                        .map_err(|e| sqlx::Error::Protocol(
-                            format!("Invalid JSON in customOpenAIConfig: {}", e).into()
-                        ))?;
+                    let config: CustomOpenAIConfig = serde_json::from_str(&json).map_err(|e| {
+                        sqlx::Error::Protocol(
+                            format!("Invalid JSON in customOpenAIConfig: {}", e).into(),
+                        )
+                    })?;
 
                     Ok(Some(config))
                 } else {
@@ -324,10 +370,9 @@ impl SettingsRepository {
         config: &CustomOpenAIConfig,
     ) -> std::result::Result<(), sqlx::Error> {
         // Serialize config to JSON
-        let config_json = serde_json::to_string(config)
-            .map_err(|e| sqlx::Error::Protocol(
-                format!("Failed to serialize config to JSON: {}", e).into()
-            ))?;
+        let config_json = serde_json::to_string(config).map_err(|e| {
+            sqlx::Error::Protocol(format!("Failed to serialize config to JSON: {}", e).into())
+        })?;
 
         // Upsert into settings table
         sqlx::query(

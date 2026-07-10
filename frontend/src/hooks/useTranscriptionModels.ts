@@ -8,7 +8,7 @@ export interface RawModelInfo {
 }
 
 export interface ModelOption {
-  provider: 'whisper' | 'parakeet';
+  provider: 'whisper' | 'parakeet' | 'cohere-arabic';
   name: string;
   displayName: string;
   size_mb: number;
@@ -77,6 +77,15 @@ export function useTranscriptionModels(transcriptModelConfig: TranscriptModelCon
       console.error('Failed to fetch Parakeet models:', err);
     }
 
+    if (transcriptModelConfig?.provider === 'cohere-arabic') {
+      allModels.push({
+        provider: 'cohere-arabic',
+        name: transcriptModelConfig.model || 'CohereLabs/cohere-transcribe-arabic-07-2026',
+        displayName: 'Cohere: Transcribe Arabic 07-2026',
+        size_mb: 0,
+      });
+    }
+
     setAvailableModels(allModels);
 
     // Set default model based on user's saved configuration
@@ -88,7 +97,8 @@ export function useTranscriptionModels(transcriptModelConfig: TranscriptModelCon
     const configuredMatch = allModels.find(
       (m) =>
         (configuredProvider === 'localWhisper' && m.provider === 'whisper' && m.name === configuredModel) ||
-        (configuredProvider === 'parakeet' && m.provider === 'parakeet' && m.name === configuredModel)
+        (configuredProvider === 'parakeet' && m.provider === 'parakeet' && m.name === configuredModel) ||
+        (configuredProvider === 'cohere-arabic' && m.provider === 'cohere-arabic' && m.name === configuredModel)
     );
 
     // Only set default model if user hasn't manually selected one

@@ -1,0 +1,25 @@
+services:
+  cohere-transcribe:
+    image: meetily/cohere-transcribe:v0.19.0
+    build:
+      context: .
+      dockerfile: Dockerfile.cohere-transcribe
+    container_name: meetily-cohere-transcribe
+    restart: unless-stopped
+    gpus: all
+    ipc: host
+    environment:
+      HF_TOKEN: ${HF_TOKEN:?Set HF_TOKEN in .env.cohere}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - cohere-hf-cache:/root/.cache/huggingface
+    command:
+      - --model
+      - CohereLabs/cohere-transcribe-arabic-07-2026
+      - --trust-remote-code
+      - --api-key
+      - ${VLLM_API_KEY:-meetily-local}
+
+volumes:
+  cohere-hf-cache:

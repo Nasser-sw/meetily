@@ -2,6 +2,9 @@
 //
 // TranscriptionEngine enum and model initialization/validation logic.
 
+use super::cohere_provider::{
+    CohereProvider, COHERE_PROVIDER_ID, DEFAULT_COHERE_ENDPOINT, DEFAULT_COHERE_MODEL,
+};
 use super::provider::TranscriptionProvider;
 use log::{info, warn};
 use std::sync::Arc;
@@ -13,9 +16,9 @@ use tauri::{AppHandle, Manager, Runtime};
 
 // Transcription engine abstraction to support multiple providers
 pub enum TranscriptionEngine {
-    Whisper(Arc<crate::whisper_engine::WhisperEngine>),  // Direct access (backward compat)
+    Whisper(Arc<crate::whisper_engine::WhisperEngine>), // Direct access (backward compat)
     Parakeet(Arc<crate::parakeet_engine::ParakeetEngine>), // Direct access (backward compat)
-    Provider(Arc<dyn TranscriptionProvider>),  // Trait-based (preferred for new code)
+    Provider(Arc<dyn TranscriptionProvider>),           // Trait-based (preferred for new code)
 }
 
 impl TranscriptionEngine {
@@ -52,39 +55,43 @@ impl TranscriptionEngine {
 // ============================================================================
 
 /// Validate that transcription models (Whisper or Parakeet) are ready before starting recording
-pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+pub async fn validate_transcription_model_ready<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<(), String> {
     // Check transcript configuration to determine which engine to validate
-    let config = match crate::api::api::api_get_transcript_config(
-        app.clone(),
-        app.clone().state(),
-        None,
-    )
-    .await
-    {
-        Ok(Some(config)) => {
-            info!(
-                "📝 Found transcript config - provider: {}, model: {}",
-                config.provider, config.model
-            );
-            config
-        }
-        Ok(None) => {
-            info!("📝 No transcript config found, defaulting to parakeet");
-            crate::api::api::TranscriptConfig {
-                provider: "parakeet".to_string(),
-                model: crate::config::DEFAULT_PARAKEET_MODEL.to_string(),
-                api_key: None,
+    let config =
+        match crate::api::api::api_get_transcript_config(app.clone(), app.clone().state(), None)
+            .await
+        {
+            Ok(Some(config)) => {
+                info!(
+                    "📝 Found transcript config - provider: {}, model: {}",
+                    config.provider, config.model
+                );
+                config
             }
-        }
-        Err(e) => {
-            warn!("⚠️ Failed to get transcript config: {}, defaulting to parakeet", e);
-            crate::api::api::TranscriptConfig {
-                provider: "parakeet".to_string(),
-                model: crate::config::DEFAULT_PARAKEET_MODEL.to_string(),
-                api_key: None,
+            Ok(None) => {
+                info!("📝 No transcript config found, defaulting to parakeet");
+                crate::api::api::TranscriptConfig {
+                    provider: "parakeet".to_string(),
+                    model: crate::config::DEFAULT_PARAKEET_MODEL.to_string(),
+                    api_key: None,
+                    endpoint: None,
+                }
             }
-        }
-    };
+            Err(e) => {
+                warn!(
+                    "⚠️ Failed to get transcript config: {}, defaulting to parakeet",
+                    e
+                );
+                crate::api::api::TranscriptConfig {
+                    provider: "parakeet".to_string(),
+                    model: crate::config::DEFAULT_PARAKEET_MODEL.to_string(),
+                    api_key: None,
+                    endpoint: None,
+                }
+            }
+        };
 
     // Validate based on provider
     match config.provider.as_str() {
@@ -100,9 +107,14 @@ pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) 
             }
 
             // Call the whisper validation command with config support
-            match crate::whisper_engine::commands::whisper_validate_model_ready_with_config(app).await {
+            match crate::whisper_engine::commands::whisper_validate_model_ready_with_config(app)
+                .await
+            {
                 Ok(model_name) => {
-                    info!("✅ Whisper model validation successful: {} is ready", model_name);
+                    info!(
+                        "✅ Whisper model validation successful: {} is ready",
+                        model_name
+                    );
                     Ok(())
                 }
                 Err(e) => {
@@ -124,9 +136,14 @@ pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) 
 
             // Use the validation command that includes auto-discovery and loading
             // This matches the Whisper behavior for consistency
-            match crate::parakeet_engine::commands::parakeet_validate_model_ready_with_config(app).await {
+            match crate::parakeet_engine::commands::parakeet_validate_model_ready_with_config(app)
+                .await
+            {
                 Ok(model_name) => {
-                    info!("✅ Parakeet model validation successful: {} is ready", model_name);
+                    info!(
+                        "✅ Parakeet model validation successful: {} is ready",
+                        model_name
+                    );
                     Ok(())
                 }
                 Err(e) => {
@@ -135,10 +152,21 @@ pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) 
                 }
             }
         }
+        COHERE_PROVIDER_ID => {
+            info!("Validating Cohere Transcribe Arabic server...");
+            let provider = build_cohere_provider(&config)?;
+            provider
+                .validate_model_available()
+                .await
+                .map_err(|error| error.to_string())
+        }
         other => {
-            warn!("❌ Unsupported transcription provider for local recording: {}", other);
+            warn!(
+                "❌ Unsupported transcription provider for local recording: {}",
+                other
+            );
             Err(format!(
-                "Provider '{}' is not supported for local transcription. Please select 'localWhisper' or 'parakeet'.",
+                "Provider '{}' is not supported for local transcription. Please select Local Whisper, Parakeet, or Cohere Transcribe Arabic.",
                 other
             ))
         }
@@ -150,37 +178,39 @@ pub async fn get_or_init_transcription_engine<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Result<TranscriptionEngine, String> {
     // Get provider configuration from API
-    let config = match crate::api::api::api_get_transcript_config(
-        app.clone(),
-        app.clone().state(),
-        None,
-    )
-    .await
-    {
-        Ok(Some(config)) => {
-            info!(
-                "📝 Transcript config - provider: {}, model: {}",
-                config.provider, config.model
-            );
-            config
-        }
-        Ok(None) => {
-            info!("📝 No transcript config found, defaulting to parakeet");
-            crate::api::api::TranscriptConfig {
-                provider: "parakeet".to_string(),
-                model: crate::config::DEFAULT_PARAKEET_MODEL.to_string(),
-                api_key: None,
+    let config =
+        match crate::api::api::api_get_transcript_config(app.clone(), app.clone().state(), None)
+            .await
+        {
+            Ok(Some(config)) => {
+                info!(
+                    "📝 Transcript config - provider: {}, model: {}",
+                    config.provider, config.model
+                );
+                config
             }
-        }
-        Err(e) => {
-            warn!("⚠️ Failed to get transcript config: {}, defaulting to parakeet", e);
-            crate::api::api::TranscriptConfig {
-                provider: "parakeet".to_string(),
-                model: crate::config::DEFAULT_PARAKEET_MODEL.to_string(),
-                api_key: None,
+            Ok(None) => {
+                info!("📝 No transcript config found, defaulting to parakeet");
+                crate::api::api::TranscriptConfig {
+                    provider: "parakeet".to_string(),
+                    model: crate::config::DEFAULT_PARAKEET_MODEL.to_string(),
+                    api_key: None,
+                    endpoint: None,
+                }
             }
-        }
-    };
+            Err(e) => {
+                warn!(
+                    "⚠️ Failed to get transcript config: {}, defaulting to parakeet",
+                    e
+                );
+                crate::api::api::TranscriptConfig {
+                    provider: "parakeet".to_string(),
+                    model: crate::config::DEFAULT_PARAKEET_MODEL.to_string(),
+                    api_key: None,
+                    endpoint: None,
+                }
+            }
+        };
 
     // Initialize the appropriate engine based on provider
     match config.provider.as_str() {
@@ -199,7 +229,9 @@ pub async fn get_or_init_transcription_engine<R: Runtime>(
                 Some(engine) => {
                     // Check if model is loaded
                     if engine.is_model_loaded().await {
-                        let model_name = engine.get_current_model().await
+                        let model_name = engine
+                            .get_current_model()
+                            .await
                             .unwrap_or_else(|| "unknown".to_string());
                         info!("✅ Parakeet model '{}' already loaded", model_name);
                         Ok(TranscriptionEngine::Parakeet(engine))
@@ -207,17 +239,73 @@ pub async fn get_or_init_transcription_engine<R: Runtime>(
                         Err("Parakeet engine initialized but no model loaded. This should not happen after validation.".to_string())
                     }
                 }
-                None => {
-                    Err("Parakeet engine not initialized. This should not happen after validation.".to_string())
-                }
+                None => Err(
+                    "Parakeet engine not initialized. This should not happen after validation."
+                        .to_string(),
+                ),
             }
         }
-        "localWhisper" | _ => {
+        COHERE_PROVIDER_ID => Ok(TranscriptionEngine::Provider(Arc::new(
+            build_cohere_provider(&config)?,
+        ))),
+        "localWhisper" => {
             info!("🎤 Initializing Whisper transcription engine");
             let whisper_engine = get_or_init_whisper(app).await?;
             Ok(TranscriptionEngine::Whisper(whisper_engine))
         }
+        other => Err(format!("Unsupported transcription provider: {}", other)),
     }
+}
+
+pub fn build_cohere_provider(
+    config: &crate::api::api::TranscriptConfig,
+) -> Result<CohereProvider, String> {
+    CohereProvider::new(
+        config
+            .endpoint
+            .clone()
+            .unwrap_or_else(|| DEFAULT_COHERE_ENDPOINT.to_string()),
+        config.api_key.clone(),
+        if config.model.trim().is_empty() {
+            DEFAULT_COHERE_MODEL.to_string()
+        } else {
+            config.model.clone()
+        },
+    )
+    .map_err(|error| error.to_string())
+}
+
+pub async fn get_cohere_provider<R: Runtime>(
+    app: &AppHandle<R>,
+    requested_model: Option<&str>,
+) -> Result<Arc<CohereProvider>, String> {
+    let mut config =
+        crate::api::api::api_get_transcript_config(app.clone(), app.clone().state(), None)
+            .await?
+            .ok_or_else(|| "Cohere transcription settings are not configured".to_string())?;
+
+    if config.provider != COHERE_PROVIDER_ID {
+        return Err(
+            "Configure Cohere Transcribe Arabic in Transcription Model Settings first".to_string(),
+        );
+    }
+    if let Some(model) = requested_model.filter(|model| !model.trim().is_empty()) {
+        config.model = model.to_string();
+    }
+
+    let provider = Arc::new(build_cohere_provider(&config)?);
+    provider
+        .validate_model_available()
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(provider)
+}
+
+#[tauri::command]
+pub async fn validate_transcription_model_ready_command<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<(), String> {
+    validate_transcription_model_ready(&app).await
 }
 
 /// Get or initialize transcription engine using API configuration
@@ -321,38 +409,41 @@ pub async fn get_or_init_whisper<R: Runtime>(
     };
 
     // Get model configuration from API
-    let model_to_load =
-        match crate::api::api::api_get_transcript_config(app.clone(), app.clone().state(), None)
-            .await
-        {
-            Ok(Some(config)) => {
-                info!(
-                    "Got transcript config from API - provider: {}, model: {}",
-                    config.provider, config.model
-                );
-                if config.provider == "localWhisper" {
-                    info!("Using model from API config: {}", config.model);
-                    config.model
-                } else {
-                    // Non-Whisper provider (e.g., parakeet) - this function shouldn't be called
-                    return Err(format!(
+    let model_to_load = match crate::api::api::api_get_transcript_config(
+        app.clone(),
+        app.clone().state(),
+        None,
+    )
+    .await
+    {
+        Ok(Some(config)) => {
+            info!(
+                "Got transcript config from API - provider: {}, model: {}",
+                config.provider, config.model
+            );
+            if config.provider == "localWhisper" {
+                info!("Using model from API config: {}", config.model);
+                config.model
+            } else {
+                // Non-Whisper provider (e.g., parakeet) - this function shouldn't be called
+                return Err(format!(
                         "Cannot initialize Whisper engine: Config uses '{}' provider. This is a bug in the transcription task initialization.",
                         config.provider
                     ));
-                }
             }
-            Ok(None) => {
-                info!("No transcript config found in API, falling back to 'small'");
-                "small".to_string()
-            }
-            Err(e) => {
-                warn!(
-                    "Failed to get transcript config from API: {}, falling back to 'small'",
-                    e
-                );
-                "small".to_string()
-            }
-        };
+        }
+        Ok(None) => {
+            info!("No transcript config found in API, falling back to 'small'");
+            "small".to_string()
+        }
+        Err(e) => {
+            warn!(
+                "Failed to get transcript config from API: {}, falling back to 'small'",
+                e
+            );
+            "small".to_string()
+        }
+    };
 
     info!("Selected model to load: {}", model_to_load);
 
