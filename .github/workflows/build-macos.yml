@@ -176,7 +176,7 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         with:
           projectPath: frontend
-          args: --target aarch64-apple-darwin ${{ steps.build-profile.outputs.args }}
+          args: --target aarch64-apple-darwin --config src-tauri/tauri.unsigned.conf.json ${{ steps.build-profile.outputs.args }}
 
       - name: Build Tauri app (unsigned)
         if: ${{ github.event.inputs.sign-build != 'true' }}
@@ -199,6 +199,20 @@ jobs:
         run: |
           echo "Build artifacts:"
           find target/aarch64-apple-darwin/${{ steps.build-profile.outputs.profile }}/bundle -type f
+
+          APP_PATH=$(find target/aarch64-apple-darwin/${{ steps.build-profile.outputs.profile }}/bundle/macos -name "*.app" -type d | head -1)
+          DMG_PATH=$(find target/aarch64-apple-darwin/${{ steps.build-profile.outputs.profile }}/bundle/dmg -name "*.dmg" -type f | head -1)
+          test -n "$APP_PATH" -a -n "$DMG_PATH"
+          lipo -archs "$APP_PATH/Contents/MacOS/meetily" | grep -qw arm64
+
+      - name: Generate SHA-256 checksums
+        run: |
+          BUNDLE_DIR="target/aarch64-apple-darwin/${{ steps.build-profile.outputs.profile }}/bundle"
+          cd "$BUNDLE_DIR"
+          find . -type f \( -name "*.dmg" -o -name "*.app.tar.gz" \) -print0 \
+            | sort -z | xargs -0 shasum -a 256 > SHA256SUMS.txt
+          test -s SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Verify code signing (App Bundle)
         if: ${{ github.event.inputs.sign-build == 'true' }}
@@ -248,6 +262,7 @@ jobs:
             target/aarch64-apple-darwin/${{ steps.build-profile.outputs.profile }}/bundle/macos/*.app
             target/aarch64-apple-darwin/${{ steps.build-profile.outputs.profile }}/bundle/macos/*.app.tar.gz
             target/aarch64-apple-darwin/${{ steps.build-profile.outputs.profile }}/bundle/macos/*.app.tar.gz.sig
+            target/aarch64-apple-darwin/${{ steps.build-profile.outputs.profile }}/bundle/SHA256SUMS.txt
           retention-days: 30
 
       - name: Generate build summary

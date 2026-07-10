@@ -35,6 +35,11 @@ take several minutes. Compose also builds a small image layer that installs
 vLLM's audio extras and `librosa`, as required by the model. Do not commit
 `.env.cohere`; it is ignored by Git.
 
+`HF_TOKEN` belongs to the inference host, not the Meetily desktop app. Meetily
+never receives or stores this token. This prevents a gated-model credential from
+being copied to every desktop client. The app stores only the vLLM server API key
+used to authenticate transcription requests.
+
 ## Configure Meetily
 
 1. Open **Settings > Transcription Models**.
@@ -55,7 +60,11 @@ inference.
 - Meetily supplies segment timing. The Cohere model itself does not produce
   timestamps or speaker diarization.
 - Live meetings, imported audio, and retranscription use the same provider.
-- A non-loopback endpoint is supported, but audio will be sent to that server.
+- A non-loopback endpoint is supported only over HTTPS. Meeting audio and the
+  vLLM API key are rejected over plaintext remote HTTP connections.
+- The included vLLM container requires NVIDIA CUDA on Linux. Windows and Apple
+  Silicon builds of Meetily connect to that inference host over the configured
+  endpoint; they do not run this vLLM model inside the desktop process.
 
 ## Stop the server
 

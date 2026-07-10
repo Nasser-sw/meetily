@@ -6,7 +6,10 @@
 
 use super::provider::{TranscriptResult, TranscriptionError, TranscriptionProvider};
 use async_trait::async_trait;
-use reqwest::multipart::{Form, Part};
+use reqwest::{
+    multipart::{Form, Part},
+    Url,
+};
 use serde::Deserialize;
 use std::time::Duration;
 
@@ -215,10 +218,26 @@ fn normalize_endpoint(endpoint: &str) -> Result<String, TranscriptionError> {
         ));
     }
 
+    if parsed.scheme() == "http" && !is_loopback_host(&parsed) {
+        return Err(TranscriptionError::EngineFailed(
+            "Remote Cohere endpoints must use HTTPS to protect meeting audio and the server API key"
+                .to_string(),
+        ));
+    }
+
     if endpoint.ends_with("/v1") {
         Ok(endpoint.to_string())
     } else {
         Ok(format!("{}/v1", endpoint))
+    }
+}
+
+fn is_loopback_host(url: &Url) -> bool {
+    match url.host() {
+        Some(url::Host::Domain(domain)) => domain.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(address)) => address.is_loopback(),
+        Some(url::Host::Ipv6(address)) => address.is_loopback(),
+        _ => false,
     }
 }
 
@@ -293,6 +312,19 @@ mod tests {
         assert_eq!(
             normalize_endpoint("http://127.0.0.1:8000/v1/").unwrap(),
             DEFAULT_COHERE_ENDPOINT
+        );
+        assert_eq!(
+            normalize_endpoint("http://localhost:8000").unwrap(),
+            "http://localhost:8000/v1"
+        );
+    }
+
+    #[test]
+    fn requires_tls_for_remote_endpoints() {
+        assert!(normalize_endpoint("http://10.0.0.20:8000").is_err());
+        assert_eq!(
+            normalize_endpoint("https://transcribe.example.com").unwrap(),
+            "https://transcribe.example.com/v1"
         );
     }
 

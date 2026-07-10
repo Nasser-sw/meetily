@@ -680,13 +680,30 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         with:
           projectPath: frontend
-          args: --target x86_64-pc-windows-msvc --features vulkan ${{ steps.build-profile.outputs.args }}
+          args: --target x86_64-pc-windows-msvc --features vulkan ${{ github.event.inputs.sign-build != 'true' && '--config src-tauri/tauri.unsigned.conf.json' || '' }} ${{ steps.build-profile.outputs.args }}
 
       - name: Verify build artifacts
-        shell: bash
+        shell: pwsh
         run: |
-          echo "## Build Artifacts"
-          find target/x86_64-pc-windows-msvc/${{ steps.build-profile.outputs.profile }}/bundle -type f \( -name "*.msi" -o -name "*.exe" \) -exec ls -lh {} \;
+          $bundleDir = "target/x86_64-pc-windows-msvc/${{ steps.build-profile.outputs.profile }}/bundle"
+          $installers = Get-ChildItem $bundleDir -Recurse -File | Where-Object { $_.Extension -in '.msi', '.exe' }
+          $installers | Format-Table FullName, Length
+          if (-not ($installers | Where-Object Extension -eq '.msi')) { throw 'MSI installer was not produced' }
+          if (-not ($installers | Where-Object Extension -eq '.exe')) { throw 'NSIS installer was not produced' }
+
+      - name: Generate SHA-256 checksums
+        shell: pwsh
+        run: |
+          $bundleDir = "target/x86_64-pc-windows-msvc/${{ steps.build-profile.outputs.profile }}/bundle"
+          $installers = Get-ChildItem $bundleDir -Recurse -File | Where-Object { $_.Extension -in '.msi', '.exe' }
+          $lines = $installers | ForEach-Object {
+            $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
+            "$hash  $($_.FullName.Replace((Resolve-Path $bundleDir).Path + '\\', '').Replace('\\', '/'))"
+          }
+          $checksumFile = Join-Path $bundleDir 'SHA256SUMS.txt'
+          $lines | Set-Content -Encoding ascii $checksumFile
+          if (-not (Test-Path $checksumFile) -or (Get-Item $checksumFile).Length -eq 0) { throw 'Checksum file was not produced' }
+          Get-Content $checksumFile
 
       - name: Upload artifacts
         if: ${{ github.event.inputs.upload-artifacts == 'true' }}
@@ -698,6 +715,7 @@ jobs:
             target/x86_64-pc-windows-msvc/${{ steps.build-profile.outputs.profile }}/bundle/msi/*.msi.sig
             target/x86_64-pc-windows-msvc/${{ steps.build-profile.outputs.profile }}/bundle/nsis/*.exe
             target/x86_64-pc-windows-msvc/${{ steps.build-profile.outputs.profile }}/bundle/nsis/*.exe.sig
+            target/x86_64-pc-windows-msvc/${{ steps.build-profile.outputs.profile }}/bundle/SHA256SUMS.txt
           retention-days: 30
 
       - name: Generate build summary

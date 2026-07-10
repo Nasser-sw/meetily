@@ -275,7 +275,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                 </button>
                             </div>
                             <p className="text-xs text-amber-700">
-                                This Hugging Face model is gated. Accept its access terms and provide HF_TOKEN to vLLM before starting the server.
+                                This gated model needs HF_TOKEN on the vLLM host. Meetily never receives or stores your Hugging Face token. Remote endpoints must use HTTPS.
                             </p>
                             <div className="flex gap-2">
                                 <Button type="button" variant="outline" onClick={handleTestCohere} disabled={isTestingConnection}>
