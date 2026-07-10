@@ -695,10 +695,12 @@ jobs:
         shell: pwsh
         run: |
           $bundleDir = "target/x86_64-pc-windows-msvc/${{ steps.build-profile.outputs.profile }}/bundle"
+          $bundlePath = (Resolve-Path $bundleDir).Path
           $installers = Get-ChildItem $bundleDir -Recurse -File | Where-Object { $_.Extension -in '.msi', '.exe' }
           $lines = $installers | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
-            "$hash  $($_.FullName.Replace((Resolve-Path $bundleDir).Path + '\\', '').Replace('\\', '/'))"
+            $relativePath = [System.IO.Path]::GetRelativePath($bundlePath, $_.FullName).Replace('\', '/')
+            "$hash  $relativePath"
           }
           $checksumFile = Join-Path $bundleDir 'SHA256SUMS.txt'
           $lines | Set-Content -Encoding ascii $checksumFile
